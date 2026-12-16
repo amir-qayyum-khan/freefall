@@ -20,6 +20,8 @@ help:
 	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (clients/MONOREPO.md)"
 	@echo "make check-windows  type-check the real Windows backends from any OS (rustup target add x86_64-pc-windows-msvc)"
 	@echo "make check-linux type-check the Linux client for x86_64 Linux from any OS (rustup target)"
+	@echo "make ubuntu-app    GTK window (needs libgtk-4-dev, libpipewire, clang, pkgconf)"
+	@echo "make ubuntu-install  install that window on the app menu"
 	@echo "make ci          the merge gate: lint, schema, tests with coverage, Rust, Swift, security (what CI runs)"
 	@echo "make fmt         format Python (ruff) and Rust (cargo fmt), and apply safe lint fixes"
 	@echo "make clean       remove .venv and build output"
@@ -74,7 +76,7 @@ clean:
 # .venv for tests only.
 CLIENTS := clients/Cargo.toml
 
-.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
+.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux ubuntu-app ubuntu-install
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -147,6 +149,16 @@ e2e-linux: venv
 # Linux x86_64 only: builds .scratch/appimage/Freefall-x86_64.AppImage. Never publishes.
 appimage-linux:
 	clients/linux/packaging/build-appimage.sh
+
+# Ubuntu window. Does not change the Mac app or freefall-linux.
+ubuntu-app:
+	cargo build --manifest-path $(CLIENTS) -p freefall-ubuntu --features desktop
+
+ubuntu-install: ubuntu-app
+	mkdir -p "$(HOME)/.local/bin" "$(HOME)/.local/share/applications" "$(HOME)/.local/share/icons/hicolor/scalable/apps"
+	cp clients/target/debug/freefall-ubuntu "$(HOME)/.local/bin/freefall-ubuntu"
+	cp clients/linux/packaging/freefall.svg "$(HOME)/.local/share/icons/hicolor/scalable/apps/freefall.svg"
+	sed "s|@BIN@|$(HOME)/.local/bin/freefall-ubuntu|" clients/ubuntu/packaging/freefall.desktop > "$(HOME)/.local/share/applications/ai.freefall.desktop"
 
 test-macos:
 	app/scripts/test.sh

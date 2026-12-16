@@ -49,6 +49,15 @@ impl ClientConfig {
 /// Drains the user's input since the last call (the OS monitor).
 pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
+/// The JPEG last sent to the brain. The Ubuntu window draws on this.
+/// Windows and the CLI do not read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastFrame {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
 
@@ -73,6 +82,10 @@ pub struct Client<T: Transport> {
     /// Results not sent yet.
     finished: Vec<CommandResult>,
     stopped: bool,
+    /// PCM16 chunks sent this session. Separate from screen `seq`.
+    audio_seq: u32,
+    /// JPEG of the last frame that was actually sent to the brain.
+    last_frame: Option<LastFrame>,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
@@ -105,6 +118,8 @@ impl<T: Transport> Client<T> {
             wake: None,
             finished: Vec::new(),
             stopped: false,
+            audio_seq: 0,
+            last_frame: None,
             monitor: None,
             log: Vec::new(),
             said: Vec::new(),
@@ -182,6 +197,33 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// JPEG of the last screen frame successfully sent to the brain.
+    pub fn last_frame(&self) -> Option<&LastFrame> {
+        self.last_frame.as_ref()
+    }
+
+    /// Send one PCM16 24 kHz mono chunk. Empty and odd lengths are refused
+    /// and nothing is written to the socket.
+    pub fn send_audio(&mut self, pcm16: &[u8]) -> Result<(), String> {
+        if self.session.is_none() {
+            return Err("session not started".into());
+        }
+        if pcm16.is_empty() || pcm16.len() % 2 != 0 {
+            return Err("audio must be non-empty even-length PCM16".into());
+        }
+        self.audio_seq += 1;
+        self.t
+            .send_binary(media::encode(MediaKind::AudioIn, self.now(), self.audio_seq, pcm16))
+    }
+
+    /// Tell the brain this push-to-talk recording is finished.
+    pub fn send_audio_end(&mut self) -> Result<(), String> {
+        if self.session.is_none() {
+            return Err("session not started".into());
+        }
+        self.send(ev::INPUT_AUDIO_END, &json!({}))
+    }
+
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
@@ -213,8 +255,15 @@ impl<T: Transport> Client<T> {
         self.seq += 1;
         let seq = self.seq;
         let size = [frame.width, frame.height];
+        let preview = LastFrame {
+            jpeg: frame.jpeg,
+            width: frame.width,
+            height: frame.height,
+        };
         self.t
-            .send_binary(media::encode(MediaKind::ScreenFrame, self.now(), seq, &frame.jpeg))?;
+            .send_binary(media::encode(MediaKind::ScreenFrame, self.now(), seq, &preview.jpeg))?;
+        // Kept only after the send, so a failed socket does not show a frame the brain never got.
+        self.last_frame = Some(preview);
         let private = plan.keep.is_some();
         let meta = FrameMeta {
             seq,

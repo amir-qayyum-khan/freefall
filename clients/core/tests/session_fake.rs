@@ -92,6 +92,38 @@ fn button(title: &str, rect: [i64; 4], enabled: bool) -> AxNode {
 }
 
 #[test]
+fn last_frame_is_the_jpeg_that_was_sent() {
+    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    assert!(c.last_frame().is_none());
+    assert!(c.capture_once().unwrap());
+    let frame = c.last_frame().expect("sent frame");
+    assert_eq!(frame.jpeg, fakes::FIXTURE_JPEG);
+    assert_eq!([frame.width, frame.height], fakes::FIXTURE_SIZE);
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+}
+
+#[test]
+fn send_audio_is_pcm16_then_an_end_event() {
+    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    assert!(c.send_audio(&[1]).is_err(), "odd PCM16 is refused");
+    assert!(c.send_audio(&[]).is_err(), "empty audio is refused");
+    assert!(brain.idle());
+    c.send_audio(&[0x01, 0x02, 0x03, 0x04]).unwrap();
+    match brain.0.recv(T).unwrap().expect("audio frame") {
+        Incoming::Binary(bytes) => {
+            let (kind, _, seq, payload) = media::decode(&bytes).unwrap();
+            assert_eq!(kind, media::MediaKind::AudioIn);
+            assert_eq!(seq, 1);
+            assert_eq!(payload, &[0x01, 0x02, 0x03, 0x04]);
+        }
+        other => panic!("expected binary audio, got {other:?}"),
+    }
+    c.send_audio_end().unwrap();
+    brain.expect("input.audio.end");
+}
+
+#[test]
 fn frames_say_they_were_captured_after_the_inputs_before_them() {
     // The brain's settle counts a frame captured after a command's `at` as
     // showing that command, even when the frame beats the acknowledgement.

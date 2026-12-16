@@ -1,0 +1,26 @@
+[package]
+name = "freefall-ubuntu"
+description = "Freefall desktop window for Ubuntu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "freefall-ubuntu"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+# GTK4 window, GNOME keyring, and the real Linux backends.
+# Off by default so `cargo test --workspace` stays free of system GUI libraries.
+desktop = ["dep:gtk4", "dep:secret-service", "dep:freefall-linux"]
+
+[dependencies]
+freefall-client-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+freefall-linux = { path = "../linux", optional = true, features = ["pipewire"] }
+gtk4 = { version = "=0.9.7", optional = true, features = ["v4_10"] }
+secret-service = { version = "=4.0.0", optional = true, default-features = false, features = ["rt-async-io-crypto-rust"] }
