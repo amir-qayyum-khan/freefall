@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Freefall
+Comment=Talk, it clicks. Voice and screen agent for Ubuntu
+Exec=@BIN@
+Icon=freefall
+Terminal=false
+Categories=Utility;
+StartupWMClass=ai.freefall.app
